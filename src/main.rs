@@ -1,4 +1,5 @@
 use sola_raylib::prelude::*;
+use std::fmt::Write;
 
 mod atlas;
 use atlas::Atlas;
@@ -86,24 +87,47 @@ fn main() {
             .y
             .clamp(cam.offset.y, MAP_H as f32 * CELL_SIZE - cam.offset.y);
 
-        let mut d = rl.begin_drawing(&thread);
-        d.clear_background(swatch::BLACK);
-        d.draw_mode2D(cam, |mut dd, _cam| {
-            for y in 0..MAP_H {
-                for x in 0..MAP_W {
-                    let pt = (x, y).into();
-                    let t = cur_map.get_tile(pt);
-                    let frame = match t {
-                        Tile::None => continue,
-                        Tile::Wall => wall_frame,
-                        Tile::Floor => floor_frame,
-                    };
-                    let s = to_screen(pt);
-                    atlas.draw_frame(&mut dd, frame, s, Color::WHITE);
-                }
-            }
+        let mouse_pos = rl.get_mouse_position();
+        let mouse_map = to_map(rl, mouse_pos, &cam);
+        let mouse_world_raw = rl.get_screen_to_world2D(mouse_pos, cam);
+        let mouse_world = Vector2 {
+            x: (mouse_world_raw.x / CELL_SIZE).floor() * CELL_SIZE,
+            y: (mouse_world_raw.y / CELL_SIZE).floor() * CELL_SIZE,
+        };
 
-            player.draw(&atlas, &mut dd, Color::WHITE);
+        let select_rect = Rectangle {
+            x: mouse_world.x,
+            y: mouse_world.y,
+            width: CELL_SIZE,
+            height: CELL_SIZE,
+        };
+
+        rl.draw(&thread, |mut d| {
+            d.clear_background(swatch::BLACK);
+            d.draw_mode2D(cam, |mut dd, _cam| {
+                for y in 0..MAP_H {
+                    for x in 0..MAP_W {
+                        let pt = (x, y).into();
+                        let t = cur_map.get_tile(pt);
+                        let frame = match t {
+                            Tile::None => continue,
+                            Tile::Wall => wall_frame,
+                            Tile::Floor => floor_frame,
+                        };
+                        let s = to_screen(pt);
+                        atlas.draw_frame(&mut dd, frame, s, Color::WHITE);
+                    }
+                }
+
+                player.draw(&atlas, &mut dd, Color::WHITE);
+
+                let mouse_color = if mouse_map == player.pos() {
+                    Color::BLUE
+                } else {
+                    Color::WHITE
+                };
+                dd.draw_rectangle_lines_ex(select_rect, 2.0, mouse_color);
+            });
         });
     });
 }
@@ -121,4 +145,9 @@ fn try_move_by(e: &mut Entity, cur_map: &GameMap, delta: Point) -> bool {
 
 fn to_screen(p: Point) -> Vector2 {
     (p * CELL_SIZE as i32).into()
+}
+
+fn to_map(rl: &mut RaylibHandle, v: Vector2, cam: &Camera2D) -> Point {
+    let raw_vec = rl.get_screen_to_world2D(v, cam) / CELL_SIZE;
+    raw_vec.into()
 }
