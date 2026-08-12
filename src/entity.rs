@@ -36,13 +36,17 @@ impl Entity {
     }
 
     pub fn draw(&self, atlas: &Atlas, d: &mut RaylibDrawHandle, tint: impl Into<ffi::Color>) {
-        let raw_pos = self.pos * CELL_SIZE as i32;
-        let screen_pos: Vector2 = raw_pos.into();
-        atlas.draw_frame(d, self.frame, screen_pos + self.offset, tint);
+        atlas.draw_frame(d, self.frame, self.screen_pos(), tint);
     }
 
     pub fn offset(&mut self, off: Vector2) {
         self.offset = off;
+    }
+
+    pub fn screen_pos(&self) -> Vector2 {
+        let raw_pos = self.pos * CELL_SIZE as i32;
+        let screen_pos: Vector2 = raw_pos.into();
+        screen_pos + self.offset
     }
 
     pub fn update(&mut self, dt: f32) {

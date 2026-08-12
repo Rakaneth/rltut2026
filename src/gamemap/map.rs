@@ -17,20 +17,20 @@ impl Default for Tile {
 pub struct GameMap {
     tiles: Grid<Tile>,
     explored: Grid<bool>,
-    width: i32,
-    height: i32,
 }
 
 impl GameMap {
     pub fn new(width: i32, height: i32) -> Self {
         let tiles = Grid::<Tile>::new(width, height);
         let explored = Grid::<bool>::new(width, height);
-        Self {
-            tiles,
-            explored,
-            width,
-            height,
-        }
+        Self { tiles, explored }
+    }
+
+    pub fn width(&self) -> i32 {
+        self.tiles.width()
+    }
+    pub fn height(&self) -> i32 {
+        self.tiles.height()
     }
 
     pub fn in_bounds(&self, pt: Point) -> bool {
@@ -65,8 +65,8 @@ impl GameMap {
         let mut rng = rand::rng();
         let mut result: Point = (-1, -1).into();
         while !self.walk(result) {
-            result.x = rng.random_range(1..self.width);
-            result.y = rng.random_range(1..self.height);
+            result.x = rng.random_range(1..self.width());
+            result.y = rng.random_range(1..self.height());
         }
         result
     }

@@ -18,19 +18,33 @@ use util::point::Point;
 
 const MAP_VIEW_W: i32 = 32;
 const MAP_VIEW_H: i32 = 24;
+const MAP_W: i32 = 64;
+const MAP_H: i32 = 64;
 
 fn main() {
+    let scr_w = MAP_VIEW_W * CELL_SIZE as i32;
+    let scr_h = MAP_VIEW_H * CELL_SIZE as i32;
     let (mut rl, thread) = sola_raylib::init()
         .highdpi()
         .title("Orcs 'n Goblins")
-        .size(MAP_VIEW_W * CELL_SIZE as i32, MAP_VIEW_H * CELL_SIZE as i32)
+        .size(scr_w, scr_h)
         .build();
 
     let atlas = Atlas::new("assets/orcs_n_goblins.png", 16, 2, &mut rl, &thread);
-    let mut player = Entity::new("Player", 1, (3, 2).into());
-    let cur_map = arena(MAP_VIEW_W, MAP_VIEW_H);
+    let cur_map = arena(MAP_W, MAP_H);
+    let start_pos = cur_map.random_floor();
+    let mut player = Entity::new("Player", 1, start_pos);
     let wall_frame: usize = 11;
     let floor_frame: usize = 12;
+    let mut cam = Camera2D {
+        target: to_screen(start_pos),
+        offset: Vector2 {
+            x: (scr_w / 2) as f32,
+            y: (scr_h / 2) as f32,
+        },
+        zoom: 1.0,
+        rotation: 0.0,
+    };
 
     game_loop::run(rl, thread, 60, move |rl, thread| {
         if rl.is_key_pressed(KeyboardKey::KEY_Q) {
@@ -63,23 +77,34 @@ fn main() {
         let dt = rl.get_frame_time();
 
         player.update(dt);
+        let player_real_pos = player.screen_pos();
+        cam.target.x = player_real_pos
+            .x
+            .clamp(cam.offset.x, MAP_W as f32 * CELL_SIZE - cam.offset.x);
+
+        cam.target.y = player_real_pos
+            .y
+            .clamp(cam.offset.y, MAP_H as f32 * CELL_SIZE - cam.offset.y);
 
         let mut d = rl.begin_drawing(&thread);
         d.clear_background(swatch::BLACK);
-        for y in 0..MAP_VIEW_H {
-            for x in 0..MAP_VIEW_W {
-                let pt = (x, y).into();
-                let t = cur_map.get_tile(pt);
-                let frame = match t {
-                    Tile::None => continue,
-                    Tile::Wall => wall_frame,
-                    Tile::Floor => floor_frame,
-                };
-                let s = to_screen(pt);
-                atlas.draw_frame(&mut d, frame, s, Color::WHITE);
+        d.draw_mode2D(cam, |mut dd, _cam| {
+            for y in 0..MAP_H {
+                for x in 0..MAP_W {
+                    let pt = (x, y).into();
+                    let t = cur_map.get_tile(pt);
+                    let frame = match t {
+                        Tile::None => continue,
+                        Tile::Wall => wall_frame,
+                        Tile::Floor => floor_frame,
+                    };
+                    let s = to_screen(pt);
+                    atlas.draw_frame(&mut dd, frame, s, Color::WHITE);
+                }
             }
-        }
-        player.draw(&atlas, &mut d, Color::WHITE);
+
+            player.draw(&atlas, &mut dd, Color::WHITE);
+        });
     });
 }
 

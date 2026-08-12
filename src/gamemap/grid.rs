@@ -22,6 +22,14 @@ where
         }
     }
 
+    pub fn width(&self) -> i32 {
+        self.width
+    }
+
+    pub fn height(&self) -> i32 {
+        self.height
+    }
+
     pub fn in_bounds(&self, pt: Point) -> bool {
         pt.x >= 0 && pt.x < self.width && pt.y >= 0 && pt.y < self.height
     }
