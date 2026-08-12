@@ -3,9 +3,14 @@ use sola_raylib::prelude::*;
 mod atlas;
 use atlas::Atlas;
 
-use crate::{atlas::CELL_SIZE, entity::Entity};
+use crate::{
+    atlas::CELL_SIZE,
+    entity::Entity,
+    gamemap::map::{GameMap, Tile, arena},
+};
 
 mod entity;
+mod gamemap;
 mod swatch;
 mod util;
 
@@ -23,6 +28,9 @@ fn main() {
 
     let atlas = Atlas::new("assets/orcs_n_goblins.png", 16, 2, &mut rl, &thread);
     let mut player = Entity::new("Player", 1, (3, 2).into());
+    let cur_map = arena(MAP_VIEW_W, MAP_VIEW_H);
+    let wall_frame: usize = 11;
+    let floor_frame: usize = 12;
 
     game_loop::run(rl, thread, 60, move |rl, thread| {
         if rl.is_key_pressed(KeyboardKey::KEY_Q) {
@@ -30,20 +38,25 @@ fn main() {
         }
 
         if !player.moving {
+            let mut dir = Point::ZERO;
             if rl.is_key_pressed(KeyboardKey::KEY_W) {
-                player.moving = try_move_by(&mut player, Point::UP);
+                dir = Point::UP;
             }
 
             if rl.is_key_pressed(KeyboardKey::KEY_A) {
-                player.moving = try_move_by(&mut player, Point::LEFT);
+                dir = Point::LEFT;
             }
 
             if rl.is_key_pressed(KeyboardKey::KEY_S) {
-                player.moving = try_move_by(&mut player, Point::DOWN);
+                dir = Point::DOWN;
             }
 
             if rl.is_key_pressed(KeyboardKey::KEY_D) {
-                player.moving = try_move_by(&mut player, Point::RIGHT);
+                dir = Point::RIGHT;
+            }
+
+            if dir != Point::ZERO {
+                player.moving = try_move_by(&mut player, &cur_map, dir);
             }
         }
 
@@ -53,13 +66,26 @@ fn main() {
 
         let mut d = rl.begin_drawing(&thread);
         d.clear_background(swatch::BLACK);
+        for y in 0..MAP_VIEW_H {
+            for x in 0..MAP_VIEW_W {
+                let pt = (x, y).into();
+                let t = cur_map.get_tile(pt);
+                let frame = match t {
+                    Tile::None => continue,
+                    Tile::Wall => wall_frame,
+                    Tile::Floor => floor_frame,
+                };
+                let s = to_screen(pt);
+                atlas.draw_frame(&mut d, frame, s, Color::WHITE);
+            }
+        }
         player.draw(&atlas, &mut d, Color::WHITE);
     });
 }
 
-fn try_move_by(e: &mut Entity, delta: Point) -> bool {
+fn try_move_by(e: &mut Entity, cur_map: &GameMap, delta: Point) -> bool {
     let new_pos = e.pos() + delta;
-    if new_pos.x < 0 || new_pos.x >= MAP_VIEW_W || new_pos.y < 0 || new_pos.y >= MAP_VIEW_H {
+    if !cur_map.walk(new_pos) {
         return false;
     }
     e.offset(to_screen(e.pos() - new_pos));
