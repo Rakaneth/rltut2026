@@ -2,25 +2,18 @@ use sola_raylib::prelude::*;
 use std::fmt::Write;
 
 mod atlas;
-use atlas::Atlas;
-
-use crate::{
-    atlas::CELL_SIZE,
-    entity::Entity,
-    gamemap::map::{GameMap, Tile, arena},
-};
-
 mod entity;
 mod gamemap;
 mod swatch;
 mod util;
 
-use util::point::Point;
-
-const MAP_VIEW_W: i32 = 32;
-const MAP_VIEW_H: i32 = 24;
-const MAP_W: i32 = 64;
-const MAP_H: i32 = 64;
+use crate::{
+    atlas::{Atlas, CELL_SIZE},
+    entity::{Entity, EntityType},
+    gamemap::map::{GameMap, Tile, arena},
+    util::constants::*,
+    util::point::Point,
+};
 
 fn main() {
     let scr_w = MAP_VIEW_W * CELL_SIZE as i32;
@@ -34,7 +27,20 @@ fn main() {
     let atlas = Atlas::new("assets/orcs_n_goblins.png", 16, 2, &mut rl, &thread);
     let cur_map = arena(MAP_W, MAP_H);
     let start_pos = cur_map.random_floor();
-    let mut player = Entity::new("Player", 1, start_pos);
+    let mut player = Entity::new(
+        "Player",
+        1,
+        start_pos,
+        EntityType::Creature {
+            cur_hp: 10,
+            max_hp: 10,
+            atk: 1,
+            dfp: 1,
+            mat: 2,
+            mdf: 2,
+            dead_frame: 2,
+        },
+    );
     let wall_frame: usize = 11;
     let floor_frame: usize = 12;
     let mut cam = Camera2D {
@@ -69,6 +75,8 @@ fn main() {
             if rl.is_key_pressed(KeyboardKey::KEY_D) {
                 dir = Point::RIGHT;
             }
+
+            if rl.is_key_pressed(KeyboardKey::KEY_SPACE) {}
 
             if dir != Point::ZERO {
                 player.moving = try_move_by(&mut player, &cur_map, dir);
@@ -128,6 +136,7 @@ fn main() {
                 };
                 dd.draw_rectangle_lines_ex(select_rect, 2.0, mouse_color);
             });
+            d.draw_fps(0, scr_h - 24);
         });
     });
 }
