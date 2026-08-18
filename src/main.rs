@@ -32,6 +32,7 @@ fn main() {
         EntityBuilder::new()
             .add(Appearance {
                 frame: 1,
+                dead_frame: 2,
                 ..Default::default()
             })
             .add(Creature {
@@ -157,6 +158,10 @@ fn input_system(world: &mut World, player: Entity, rl: &mut RaylibHandle) {
         dir = Point::RIGHT;
     }
 
+    if rl.is_key_pressed(KeyboardKey::KEY_SPACE) {
+        world.insert_one(player, Dead).unwrap();
+    }
+
     if dir != Point::ZERO {
         world.insert_one(player, MapMove(dir)).unwrap();
     }
@@ -229,10 +234,11 @@ fn draw_entity_system(world: &mut World, atlas: &Atlas, dd: &mut RaylibDrawHandl
 
 fn draw_dead_entity_system(world: &mut World, atlas: &Atlas, dd: &mut RaylibDrawHandle) {
     world
-        .query::<(&Appearance, &MapPosition, &Dead)>()
+        .query::<(&Appearance, &MapPosition)>()
+        .with::<&Dead>()
         .iter()
-        .for_each(|(app, pos, dead)| {
+        .for_each(|(app, pos)| {
             let v = to_screen(pos.0);
-            atlas.draw_frame(dd, dead.dead_frame, v + app.offset, app.tint);
+            atlas.draw_frame(dd, app.dead_frame, v + app.offset, app.tint);
         });
 }
