@@ -34,7 +34,6 @@ pub struct MapMove(pub Point);
 
 #[derive(Debug)]
 pub struct Creature {
-    pub dead_frame: usize,
     pub cur_hp: i32,
     pub max_hp: i32,
     pub atk: i32,
@@ -46,7 +45,6 @@ pub struct Creature {
 impl Default for Creature {
     fn default() -> Self {
         Self {
-            dead_frame: 0,
             cur_hp: 0,
             max_hp: 0,
             atk: 1,

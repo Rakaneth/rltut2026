@@ -27,27 +27,7 @@ fn main() {
     let mut world = World::new();
     let atlas = Atlas::new("assets/orcs_n_goblins.png", 16, 2, &mut rl, &thread);
     let cur_map = arena(MAP_W, MAP_H);
-    let start_pos = cur_map.random_floor();
-    let player = world.spawn(
-        EntityBuilder::new()
-            .add(Appearance {
-                frame: 1,
-                dead_frame: 2,
-                ..Default::default()
-            })
-            .add(Creature {
-                dead_frame: 2,
-                cur_hp: 10,
-                max_hp: 10,
-                mat: 2,
-                mdf: 2,
-                ..Default::default()
-            })
-            .add(Player)
-            .add(Mobile)
-            .add(MapPosition(start_pos))
-            .build(),
-    );
+    let (player, start_pos) = initial_entities_system(&mut world, &cur_map);
     let wall_frame: usize = 11;
     let floor_frame: usize = 12;
     let mut cam = Camera2D {
@@ -140,6 +120,68 @@ fn to_map(rl: &mut RaylibHandle, v: Vector2, cam: &Camera2D) -> Point {
     raw_vec.into()
 }
 
+fn initial_entities_system(world: &mut World, cur_map: &GameMap) -> (Entity, Point) {
+    let p_start_pos = cur_map.random_floor();
+    let player = world.spawn(
+        EntityBuilder::new()
+            .add(Appearance {
+                frame: 1,
+                dead_frame: 2,
+                ..Default::default()
+            })
+            .add(Creature {
+                cur_hp: 10,
+                max_hp: 10,
+                mat: 2,
+                mdf: 2,
+                ..Default::default()
+            })
+            .add(Player)
+            .add(Mobile)
+            .add(MapPosition(p_start_pos))
+            .build(),
+    );
+
+    let gobbos = (0..10).map(|_| {
+        let pos = cur_map.random_floor();
+        let app = Appearance {
+            frame: 7,
+            dead_frame: 8,
+            ..Default::default()
+        };
+        let stats = Creature {
+            cur_hp: 8,
+            max_hp: 8,
+            ..Default::default()
+        };
+
+        (MapPosition(pos), app, stats, Mobile)
+    });
+
+    let orcs = (0..5).map(|_| {
+        let pos = cur_map.random_floor();
+        let app = Appearance {
+            frame: 5,
+            dead_frame: 6,
+            ..Default::default()
+        };
+        let stats = Creature {
+            atk: 2,
+            dfp: 2,
+            cur_hp: 15,
+            max_hp: 15,
+            ..Default::default()
+        };
+
+        (MapPosition(pos), app, stats, Mobile)
+    });
+
+    world.spawn_batch(gobbos);
+    world.spawn_batch(orcs);
+
+    (player, p_start_pos)
+}
+
 fn input_system(world: &mut World, player: Entity, rl: &mut RaylibHandle) {
     let mut dir = Point::ZERO;
     if rl.is_key_pressed(KeyboardKey::KEY_W) {
@@ -168,23 +210,32 @@ fn input_system(world: &mut World, player: Entity, rl: &mut RaylibHandle) {
 }
 
 fn try_move_system(world: &mut World, cur_map: &GameMap) {
-    let mut moved: Vec<Entity> = Vec::new();
-    world
-        .query::<Without<(Entity, &mut MapPosition, &mut Appearance, &MapMove), &Moving>>()
+    let to_move = world
+        .query::<(Entity, &MapPosition, &MapMove)>()
+        .without::<(&Moving, &Dead)>()
         .iter()
-        .for_each(|(e, pos, appearance, delta)| {
-            let new_pos = pos.0 + delta.0;
-            if !cur_map.walk(new_pos) {
-                return;
-            }
-            let off = to_screen(pos.0 - new_pos);
-            appearance.offset = off;
-            appearance.offset_start = off;
+        .map(|(e, pos, delta)| (e, pos.0, delta.0))
+        .collect::<Vec<_>>();
+
+    for (e, start_pos, delta) in to_move {
+        let new_pos = start_pos + delta;
+        if !cur_map.walk(new_pos) {
+            continue;
+        }
+        if let Some(m) = get_mobile_at(world, new_pos) {
+            //TODO: interact
+            interact(world, e, m);
+            continue;
+        }
+        if let Ok(mut app) = world.get::<&mut Appearance>(e) {
+            let off = to_screen(start_pos - new_pos);
+            app.offset = off;
+            app.offset_start = off;
+        }
+        if let Ok(mut pos) = world.get::<&mut MapPosition>(e) {
             pos.0 = new_pos;
-            moved.push(e);
-        });
-    for ee in moved {
-        world.insert_one(ee, Moving { move_t: 0.0 }).unwrap();
+        }
+        world.insert_one(e, Moving { move_t: 0. }).unwrap();
     }
 }
 
@@ -241,4 +292,28 @@ fn draw_dead_entity_system(world: &mut World, atlas: &Atlas, dd: &mut RaylibDraw
             let v = to_screen(pos.0);
             atlas.draw_frame(dd, app.dead_frame, v + app.offset, app.tint);
         });
+}
+
+fn get_entities_at(world: &mut World, pos: Point) -> Vec<Entity> {
+    world
+        .query::<(Entity, &MapPosition)>()
+        .without::<&Dead>()
+        .iter()
+        .filter(|(_, p)| p.0 == pos)
+        .map(|(e, _)| e)
+        .collect::<Vec<_>>()
+}
+
+fn get_mobile_at(world: &mut World, pos: Point) -> Option<Entity> {
+    world
+        .query::<(Entity, &MapPosition)>()
+        .with::<&Mobile>()
+        .without::<&Dead>()
+        .iter()
+        .find(|(_, p)| p.0 == pos)
+        .map(|(e, _)| e)
+}
+
+fn interact(world: &mut World, a: Entity, b: Entity) {
+    world.insert_one(b, Dead).unwrap();
 }
