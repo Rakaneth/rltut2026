@@ -122,6 +122,8 @@ fn to_map(rl: &mut RaylibHandle, v: Vector2, cam: &Camera2D) -> Point {
 
 fn initial_entities_system(world: &mut World, cur_map: &GameMap) -> (Entity, Point) {
     let p_start_pos = cur_map.random_floor();
+    let mut used_positions: Vec<Point> = vec![p_start_pos];
+
     let player = world.spawn(
         EntityBuilder::new()
             .add(Appearance {
@@ -143,7 +145,11 @@ fn initial_entities_system(world: &mut World, cur_map: &GameMap) -> (Entity, Poi
     );
 
     let gobbos = (0..10).map(|_| {
-        let pos = cur_map.random_floor();
+        let mut pos = cur_map.random_floor();
+        while used_positions.contains(&pos) {
+            pos = cur_map.random_floor();
+        }
+        used_positions.push(pos);
         let app = Appearance {
             frame: 7,
             dead_frame: 8,
@@ -157,9 +163,14 @@ fn initial_entities_system(world: &mut World, cur_map: &GameMap) -> (Entity, Poi
 
         (MapPosition(pos), app, stats, Mobile)
     });
+    world.spawn_batch(gobbos);
 
     let orcs = (0..5).map(|_| {
-        let pos = cur_map.random_floor();
+        let mut pos = cur_map.random_floor();
+        while used_positions.contains(&pos) {
+            pos = cur_map.random_floor();
+        }
+        used_positions.push(pos);
         let app = Appearance {
             frame: 5,
             dead_frame: 6,
@@ -175,8 +186,6 @@ fn initial_entities_system(world: &mut World, cur_map: &GameMap) -> (Entity, Poi
 
         (MapPosition(pos), app, stats, Mobile)
     });
-
-    world.spawn_batch(gobbos);
     world.spawn_batch(orcs);
 
     (player, p_start_pos)
