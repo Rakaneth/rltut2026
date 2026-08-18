@@ -1,19 +1,19 @@
+use hecs::{Entity, EntityBuilder, With, Without, World};
 use sola_raylib::prelude::*;
-use std::fmt::Write;
 
 mod atlas;
-mod entity;
+mod components;
 mod gamemap;
 mod swatch;
 mod util;
 
 use crate::{
     atlas::{Atlas, CELL_SIZE},
-    entity::{Entity, EntityType},
     gamemap::map::{GameMap, Tile, arena},
-    util::constants::*,
-    util::point::Point,
+    util::{constants::*, math::lerp_vector, point::Point},
 };
+
+use crate::components::*;
 
 fn main() {
     let scr_w = MAP_VIEW_W * CELL_SIZE as i32;
@@ -24,22 +24,28 @@ fn main() {
         .size(scr_w, scr_h)
         .build();
 
+    let mut world = World::new();
     let atlas = Atlas::new("assets/orcs_n_goblins.png", 16, 2, &mut rl, &thread);
     let cur_map = arena(MAP_W, MAP_H);
     let start_pos = cur_map.random_floor();
-    let mut player = Entity::new(
-        "Player",
-        1,
-        start_pos,
-        EntityType::Creature {
-            cur_hp: 10,
-            max_hp: 10,
-            atk: 1,
-            dfp: 1,
-            mat: 2,
-            mdf: 2,
-            dead_frame: 2,
-        },
+    let player = world.spawn(
+        EntityBuilder::new()
+            .add(Appearance {
+                frame: 1,
+                ..Default::default()
+            })
+            .add(Creature {
+                dead_frame: 2,
+                cur_hp: 10,
+                max_hp: 10,
+                mat: 2,
+                mdf: 2,
+                ..Default::default()
+            })
+            .add(Player)
+            .add(Mobile)
+            .add(MapPosition(start_pos))
+            .build(),
     );
     let wall_frame: usize = 11;
     let floor_frame: usize = 12;
@@ -58,35 +64,17 @@ fn main() {
             rl.request_quit();
         }
 
-        if !player.moving {
-            let mut dir = Point::ZERO;
-            if rl.is_key_pressed(KeyboardKey::KEY_W) {
-                dir = Point::UP;
-            }
-
-            if rl.is_key_pressed(KeyboardKey::KEY_A) {
-                dir = Point::LEFT;
-            }
-
-            if rl.is_key_pressed(KeyboardKey::KEY_S) {
-                dir = Point::DOWN;
-            }
-
-            if rl.is_key_pressed(KeyboardKey::KEY_D) {
-                dir = Point::RIGHT;
-            }
-
-            if rl.is_key_pressed(KeyboardKey::KEY_SPACE) {}
-
-            if dir != Point::ZERO {
-                player.moving = try_move_by(&mut player, &cur_map, dir);
-            }
-        }
+        input_system(&mut world, player, rl);
 
         let dt = rl.get_frame_time();
+        try_move_system(&mut world, &cur_map);
+        clear_map_moves_system(&mut world);
+        update_moving_entities_system(&mut world, dt);
 
-        player.update(dt);
-        let player_real_pos = player.screen_pos();
+        let player_map_pos = world.get::<&MapPosition>(player).unwrap().0;
+        let player_offset = world.get::<&Appearance>(player).unwrap().offset;
+        let player_real_pos = to_screen(player_map_pos) + player_offset;
+        //player.screen_pos();
         cam.target.x = player_real_pos
             .x
             .clamp(cam.offset.x, MAP_W as f32 * CELL_SIZE - cam.offset.x);
@@ -127,9 +115,10 @@ fn main() {
                     }
                 }
 
-                player.draw(&atlas, &mut dd, Color::WHITE);
+                draw_dead_entity_system(&mut world, &atlas, &mut dd);
+                draw_entity_system(&mut world, &atlas, &mut dd);
 
-                let mouse_color = if mouse_map == player.pos() {
+                let mouse_color = if mouse_map == player_map_pos {
                     Color::BLUE
                 } else {
                     Color::WHITE
@@ -141,17 +130,6 @@ fn main() {
     });
 }
 
-fn try_move_by(e: &mut Entity, cur_map: &GameMap, delta: Point) -> bool {
-    let new_pos = e.pos() + delta;
-    if !cur_map.walk(new_pos) {
-        return false;
-    }
-    e.offset(to_screen(e.pos() - new_pos));
-    e.move_to(new_pos);
-
-    true
-}
-
 fn to_screen(p: Point) -> Vector2 {
     (p * CELL_SIZE as i32).into()
 }
@@ -159,4 +137,102 @@ fn to_screen(p: Point) -> Vector2 {
 fn to_map(rl: &mut RaylibHandle, v: Vector2, cam: &Camera2D) -> Point {
     let raw_vec = rl.get_screen_to_world2D(v, cam) / CELL_SIZE;
     raw_vec.into()
+}
+
+fn input_system(world: &mut World, player: Entity, rl: &mut RaylibHandle) {
+    let mut dir = Point::ZERO;
+    if rl.is_key_pressed(KeyboardKey::KEY_W) {
+        dir = Point::UP;
+    }
+
+    if rl.is_key_pressed(KeyboardKey::KEY_A) {
+        dir = Point::LEFT;
+    }
+
+    if rl.is_key_pressed(KeyboardKey::KEY_S) {
+        dir = Point::DOWN;
+    }
+
+    if rl.is_key_pressed(KeyboardKey::KEY_D) {
+        dir = Point::RIGHT;
+    }
+
+    if dir != Point::ZERO {
+        world.insert_one(player, MapMove(dir)).unwrap();
+    }
+}
+
+fn try_move_system(world: &mut World, cur_map: &GameMap) {
+    let mut moved: Vec<Entity> = Vec::new();
+    world
+        .query::<Without<(Entity, &mut MapPosition, &mut Appearance, &MapMove), &Moving>>()
+        .iter()
+        .for_each(|(e, pos, appearance, delta)| {
+            let new_pos = pos.0 + delta.0;
+            if !cur_map.walk(new_pos) {
+                return;
+            }
+            let off = to_screen(pos.0 - new_pos);
+            appearance.offset = off;
+            appearance.offset_start = off;
+            pos.0 = new_pos;
+            moved.push(e);
+        });
+    for ee in moved {
+        world.insert_one(ee, Moving { move_t: 0.0 }).unwrap();
+    }
+}
+
+fn clear_map_moves_system(world: &mut World) {
+    let entities = world
+        .query::<With<Entity, &MapMove>>()
+        .iter()
+        .map(|e| e)
+        .collect::<Vec<_>>();
+
+    for e in entities {
+        world.remove_one::<MapMove>(e).unwrap();
+    }
+}
+
+fn update_moving_entities_system(world: &mut World, dt: f32) {
+    let mut done: Vec<Entity> = Vec::new();
+    world
+        .query::<(Entity, &mut Appearance, &mut Moving)>()
+        .iter()
+        .for_each(|(e, app, moving)| {
+            moving.move_t += dt;
+            let t = (moving.move_t / MOVE_DURATION).min(1.0);
+            app.offset = lerp_vector(app.offset_start, Vector2::zero(), t);
+            if t == 1.0 {
+                done.push(e);
+            }
+        });
+    for ed in done {
+        world.remove_one::<Moving>(ed).unwrap();
+        let mut r = world.get::<&mut Appearance>(ed).unwrap();
+        r.offset_start = Vector2::zero();
+        r.offset = Vector2::zero();
+    }
+}
+
+fn draw_entity_system(world: &mut World, atlas: &Atlas, dd: &mut RaylibDrawHandle) {
+    world
+        .query::<(&Appearance, &MapPosition)>()
+        .without::<&Dead>()
+        .iter()
+        .for_each(|(app, pos)| {
+            let v = to_screen(pos.0);
+            atlas.draw_frame(dd, app.frame, v + app.offset, app.tint);
+        });
+}
+
+fn draw_dead_entity_system(world: &mut World, atlas: &Atlas, dd: &mut RaylibDrawHandle) {
+    world
+        .query::<(&Appearance, &MapPosition, &Dead)>()
+        .iter()
+        .for_each(|(app, pos, dead)| {
+            let v = to_screen(pos.0);
+            atlas.draw_frame(dd, dead.dead_frame, v + app.offset, app.tint);
+        });
 }

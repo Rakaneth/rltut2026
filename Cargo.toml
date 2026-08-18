@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 sola-raylib = "6"
 rand = "0.10.2"
+hecs = "0.11"
